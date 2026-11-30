@@ -14,4 +14,16 @@ struct FBreachSyncBreachGuard
 	{
 	}
 };
+
+// 테스트 전용: 절단 직후 트레이스로 구멍을 확인하는 테스트가 프로젝트 Config의 비동기 Complex 설정과 관계없이 같은 프레임 충돌을 보게 한다.
+// 비동기 Cooking은 두 번째 절단부터 적용되고 완료 콜백이 게임 스레드 태스크로 오므로, 테스트 함수 안에서는 이전 충돌이 그대로 남는다.
+struct FBreachSyncComplexCollisionGuard
+{
+	TGuardValue<bool> Guard;
+
+	FBreachSyncComplexCollisionGuard()
+		: Guard(GetMutableDefault<UBreachSystemSettings>()->bAsyncComplexCollision, false)
+	{
+	}
+};
 #endif

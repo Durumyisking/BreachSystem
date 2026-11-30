@@ -30,6 +30,7 @@ bool FBreachAccumulationSurfaceTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Global cell settings"), Settings)) return false;
 	// These tests isolate window/padding rules; 10 cm quantization has separate coverage.
 	TGuardValue<float> CellSizeGuard(Settings->CellSizeCm, 0.1f);
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	if (!TestNotNull(TEXT("World fixture"), World))
 	{

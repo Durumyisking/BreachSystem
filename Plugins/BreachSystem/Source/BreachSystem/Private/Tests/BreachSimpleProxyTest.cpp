@@ -57,6 +57,7 @@ bool FBreachSimpleProxyTest::RunTest(const FString& Parameters)
 	UBreachSystemSettings* Settings = GetMutableDefault<UBreachSystemSettings>();
 	check(Settings);
 	TGuardValue<double> Threshold(Settings->ComplexHoleSizeThreshold, 500.0);
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	if (!TestNotNull(TEXT("Proxy test world"), World))
 	{

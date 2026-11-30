@@ -163,6 +163,7 @@ bool FBreachCellSurfaceTest::RunTest(const FString& Parameters)
 	const float OriginalCellSize = Settings->CellSizeCm;
 	Settings->CellSizeCm = 10;
 	ON_SCOPE_EXIT { check(Settings); Settings->CellSizeCm = OriginalCellSize; };
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	const FVector Scale = Parameters.StartsWith(TEXT("UnitScale")) ? FVector::OneVector : FVector(-2, 0.1, 3);
 	FCellSurfaceFixture Fixture;
 	if (!Fixture.Create(*this, Scale)) return false;
@@ -243,6 +244,7 @@ bool FBreachCellSurfaceLifetimeTest::RunTest(const FString& Parameters)
 	const float OriginalCellSize = Settings->CellSizeCm;
 	Settings->CellSizeCm = 10;
 	ON_SCOPE_EXIT { check(Settings); Settings->CellSizeCm = OriginalCellSize; };
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	FCellSurfaceFixture Fixture;
 	if (!Fixture.Create(*this, FVector(-2, 0.1, 3))) return false;
 	check(Fixture.Surface);
@@ -317,6 +319,7 @@ bool FBreachCellUpdateTest::RunTest(const FString& Parameters)
 	UBreachSystemSettings* Settings = GetMutableDefault<UBreachSystemSettings>();
 	if (!TestNotNull(TEXT("Global cell settings"), Settings)) return false;
 	TGuardValue<float> CellSizeGuard(Settings->CellSizeCm, 10.f);
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	FCellSurfaceFixture Fixture;
 	if (!Fixture.Create(*this, FVector::OneVector)) return false;
 	check(Fixture.Material);
@@ -360,6 +363,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBreachCellInvalidUVTest, "BreachSystem.Cells.S
 
 bool FBreachCellInvalidUVTest::RunTest(const FString& Parameters)
 {
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	FCellSurfaceFixture Fixture;
 	if (!Fixture.Create(*this, FVector::OneVector)) return false;
 	check(Fixture.Surface);
