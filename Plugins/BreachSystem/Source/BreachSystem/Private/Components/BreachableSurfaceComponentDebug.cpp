@@ -9,7 +9,6 @@
 #include "Data/BreachSystemSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "DynamicMesh/DynamicMesh3.h"
 #include "Geometry/BreachSurfaceGeometry.h"
 
 bool UBreachableSurfaceComponent::GetCellGridForDebug(FBreachCellGrid& OutGrid, UE::Geometry::FAxisAlignedBox2d& OutLocalBounds, FVector2d& OutDepthRange) const
@@ -36,11 +35,13 @@ bool UBreachableSurfaceComponent::GetCellGridForDebug(FBreachCellGrid& OutGrid, 
 	{
 		DebugSourceMesh = MeshAsset;
 		DebugRenderData = RenderData;
-		UE::Geometry::FDynamicMesh3 Mesh;
-		bDebugSourceValid = BreachSurfaceSource::ReadSurface(MeshAsset, Mesh, DebugUVs);
+		FBreachSurfaceSource Source;
+		bDebugSourceValid = BreachSurfaceSource::ReadSurface(MeshAsset, Source);
 		if (bDebugSourceValid)
 		{
-			const UE::Geometry::FAxisAlignedBox3d MeshBounds = Mesh.GetBounds();
+			const FBox& MeshBounds = Source.Bounds;
+			DebugUVs[0] = Source.UVs[0];
+			DebugUVs[1] = Source.UVs[1];
 			DebugBounds = UE::Geometry::FAxisAlignedBox2d(FVector2d(MeshBounds.Min.X, MeshBounds.Min.Z), FVector2d(MeshBounds.Max.X, MeshBounds.Max.Z));
 			DebugDepth = FVector2d(MeshBounds.Min.Y, MeshBounds.Max.Y);
 		}

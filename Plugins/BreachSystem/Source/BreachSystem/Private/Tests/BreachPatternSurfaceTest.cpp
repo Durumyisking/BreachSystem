@@ -23,8 +23,7 @@ struct FBreachPatternSurfaceTestAccess
 	}
 	static bool Prepare(UBreachableSurfaceComponent& Surface)
 	{
-		UE::Geometry::FDynamicMesh3 Mesh;
-		return Surface.CreateSurfaceProxy(Mesh);
+		return Surface.CreateSurfaceProxy();
 	}
 
 	static bool Cut(UBreachableSurfaceComponent& Surface, const TArray<UE::Geometry::FGeneralPolygon2d>& Regions)

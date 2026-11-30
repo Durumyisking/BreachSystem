@@ -20,6 +20,12 @@
 #include "Async/Async.h"
 #include "Tasks/Task.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
 
 #include "BreachSystemLog.h"
 
@@ -53,7 +59,50 @@ void UBreachableSurfaceComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	RefreshDisplayMaterial();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
+
+void UBreachableSurfaceComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// 에디터 저장에서도 갱신한다. 쿠킹 때만 바꾸면 쿠킹 중에 BP 템플릿이 바뀌어 쿠커가 비결정 경고를 낸다.
+	// 저장해 둔 값과 쿠킹 때 다시 읽은 값이 다르면(메시를 바꾸고 BP를 다시 저장하지 않았으면) 그 경고가 다시 난다.
+	// 대상 플랫폼과 상관없이 에디터의 LOD0에서 같은 값을 저장한다. 서버와 클라이언트가 같은 원본으로 표면을 만들어야 같은 구멍이 난다.
+	// 읽지 못하면 비워 두어, 낡은 값이 쿠킹 결과로 나가지 않게 한다.
+	CookedSource = FBreachSurfaceSource();
+	CookedSourceMesh = nullptr;
+	UStaticMesh* Mesh = GetStaticMesh();
+	if (IsValid(Mesh) && BreachSurfaceSource::ReadSurface(Mesh, CookedSource))
+	{
+		CookedSourceMesh = Mesh;
+	}
+}
+
+void UBreachableSurfaceComponent::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	// CookedSource는 메시 패키지에서 계산하므로, 메시만 바뀐 증분 쿠킹에서도 이 패키지를 다시 저장해야 한다.
+	if (const UStaticMesh* Mesh = GetStaticMesh())
+	{
+		CookContext.AddSaveBuildDependency(UE::Cook::FCookDependency::Package(Mesh->GetPackage()->GetFName()));
+	}
+}
 #endif
+
+bool UBreachableSurfaceComponent::ReadSource(FBreachSurfaceSource& OutSource) const
+{
+	const UStaticMesh* Mesh = GetStaticMesh();
+	if (FPlatformProperties::RequiresCookedData() && IsValid(Mesh) && CookedSourceMesh.Get() == Mesh)
+	{
+		OutSource = CookedSource;
+		return true;
+	}
+	return BreachSurfaceSource::ReadSurface(Mesh, OutSource);
+}
 
 void UBreachableSurfaceComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
@@ -92,21 +141,21 @@ void UBreachableSurfaceComponent::ReceiveComponentDamage(float DamageAmount, con
 	HandleBreachDamage(this, DamageEvent, DamageCauser, DamageAmount);
 }
 
-bool UBreachableSurfaceComponent::CreateSurfaceProxy(UE::Geometry::FDynamicMesh3& OutMesh)
+bool UBreachableSurfaceComponent::CreateSurfaceProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("PlanarBreach | Initialize collision proxies");
-	FPlanarUVMapping InitialUVs[2];
-	if (!BreachSurfaceSource::ReadSurface(GetStaticMesh(), OutMesh, InitialUVs))
+	FBreachSurfaceSource Source;
+	if (!ReadSource(Source))
 	{
 		return false;
 	}
-	const UE::Geometry::FAxisAlignedBox3d MeshBounds = OutMesh.GetBounds();
+	const FBox& MeshBounds = Source.Bounds;
 	FBreachSurfaceState InitialState;
 	InitialState.Size.Width = MeshBounds.Max.X - MeshBounds.Min.X;
 	InitialState.Size.Height = MeshBounds.Max.Z - MeshBounds.Min.Z;
 
-	Layout.SurfaceUVs[0] = InitialUVs[0];
-	Layout.SurfaceUVs[1] = InitialUVs[1];
+	Layout.SurfaceUVs[0] = Source.UVs[0];
+	Layout.SurfaceUVs[1] = Source.UVs[1];
 
 	UE::Geometry::FPolygon2d Outer;
 	Outer.AppendVertex(FVector2d(MeshBounds.Min.X, MeshBounds.Min.Z));
@@ -419,8 +468,7 @@ void UBreachableSurfaceComponent::HandleBreachDamage(UPrimitiveComponent* HitCom
 		const bool bHadProxy = IsValid(SurfaceProxy);
 		if (!bHadProxy)
 		{
-			FDynamicMesh3 SourceMesh;
-			const bool bInitialized = CreateSurfaceProxy(SourceMesh);
+			const bool bInitialized = CreateSurfaceProxy();
 			if (!bInitialized)
 			{
 				return;
@@ -481,8 +529,7 @@ void UBreachableSurfaceComponent::StartBreachJob(bool bForceSync)
 	// 기다리는 동안 앞선 피격이 표면을 되돌렸으면, 그 뒤 피격이 하던 것처럼 Proxy를 다시 만든다.
 	if (!IsValid(SurfaceProxy))
 	{
-		FDynamicMesh3 SourceMesh;
-		if (!CreateSurfaceProxy(SourceMesh))
+		if (!CreateSurfaceProxy())
 		{
 			UE_LOG(LogBreachableSurface, Warning, TEXT("%s dropped %d queued hit(s) because its surface could not be prepared again."), *GetName(), Job->Hits.Num());
 			return;
@@ -746,7 +793,7 @@ bool UBreachableSurfaceComponent::CutRegions(TConstArrayView<FGeneralPolygon2d> 
 	const bool bHadProxy = IsValid(SurfaceProxy);
 	if (!bHadProxy)
 	{
-		const bool bInitialized = CreateSurfaceProxy(OutMesh);
+		const bool bInitialized = CreateSurfaceProxy();
 		if (!bInitialized)
 		{
 			return false;

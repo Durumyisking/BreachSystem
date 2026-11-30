@@ -24,7 +24,10 @@ UCLASS(abstract)
 class BREACHTEST_API AShooterWeapon : public AActor
 {
 	GENERATED_BODY()
-	
+
+	// 테스트 전용: 데디케이티드 서버 벽 파괴 프로브가 카메라 없이 실제 사격 판정과 서버 피격 처리를 호출한다.
+	friend struct FBreachServerWallProbeAccess;
+
 	/** First person perspective mesh */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* FirstPersonMesh;

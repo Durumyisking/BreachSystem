@@ -11,8 +11,9 @@ using BreachDecoration::FFeatureEdge;
 
 namespace
 {
-	constexpr int32 Samples = 7;
-	constexpr double Tolerance = UE_DOUBLE_KINDA_SMALL_NUMBER;
+	// 유니티 빌드에서 같은 묶음 파일의 지역 이름(Samples, Tolerance)을 가리지 않도록 이 파일 전용 이름을 쓴다.
+	constexpr int32 FeatureSamples = 7;
+	constexpr double FeatureTolerance = UE_DOUBLE_KINDA_SMALL_NUMBER;
 
 	struct FSupportPath
 	{
@@ -105,7 +106,7 @@ namespace
 		{
 			const FVector2d FromA = Edge.A - A;
 			const FVector2d FromB = Edge.B - A;
-			if (FMath::Abs(Axis.X * FromA.Y - Axis.Y * FromA.X) <= Tolerance && FMath::Abs(Axis.X * FromB.Y - Axis.Y * FromB.X) <= Tolerance)
+			if (FMath::Abs(Axis.X * FromA.Y - Axis.Y * FromA.X) <= FeatureTolerance && FMath::Abs(Axis.X * FromB.Y - Axis.Y * FromB.X) <= FeatureTolerance)
 			{
 				const double T0 = Axis.Dot(FromA);
 				const double T1 = Axis.Dot(FromB);
@@ -116,12 +117,12 @@ namespace
 		double Covered = 0;
 		for (const FVector2d& Interval : Intervals)
 		{
-			if (Interval.X > Covered + Tolerance)
+			if (Interval.X > Covered + FeatureTolerance)
 			{
 				return false;
 			}
 			Covered = FMath::Max(Covered, Interval.Y);
-			if (Covered >= Length - Tolerance)
+			if (Covered >= Length - FeatureTolerance)
 			{
 				return true;
 			}
@@ -150,10 +151,10 @@ namespace
 
 	void SampleRoots(const FSupportPath& Path, const FVector2d& Metric, TArray<FVector2d>& Roots, TArray<FVector2d>& Normals)
 	{
-		for (int32 Index = 0; Index < Samples; ++Index)
+		for (int32 Index = 0; Index < FeatureSamples; ++Index)
 		{
 			FVector2d Tangent;
-			const FVector2d Point = PointAt(Path, Path.Length * Index / (Samples - 1), &Tangent);
+			const FVector2d Point = PointAt(Path, Path.Length * Index / (FeatureSamples - 1), &Tangent);
 			Tangent = Tangent * Metric;
 			Tangent.Normalize();
 			Roots.Add(Point * Metric);
@@ -222,7 +223,7 @@ bool BreachDecoration::UpdateBindings(FFeatureState& State, const FBreachSimpleC
 			continue;
 		}
 		FAxisAlignedBox2d Bounds = Polygon.Bounds();
-		Bounds.Expand(Tolerance);
+		Bounds.Expand(FeatureTolerance);
 		Changed.Add(Bounds);
 	}
 	auto NearChange = [&](const FAxisAlignedBox2d& Bounds)
@@ -310,7 +311,7 @@ bool BreachDecoration::UpdateBindings(FFeatureState& State, const FBreachSimpleC
 
 		// 이 구멍으로 합쳐진 이전 구멍이 모두 둘레를 기록해 두었으면, 바뀐 범위 밖의 경계는 전과 같다.
 		FAxisAlignedBox2d Reach = Entry.Bounds;
-		Reach.Expand(Tolerance);
+		Reach.Expand(FeatureTolerance);
 		bool bKnownBoundary = State.bSeeded;
 		for (const FAxisAlignedBox2d& Bounds : Undecorated)
 		{
@@ -405,7 +406,7 @@ bool BreachDecoration::UpdateBindings(FFeatureState& State, const FBreachSimpleC
 						bool bSuitable = true;
 						for (const FVector2d& Normal : Normals)
 						{
-							if (Normal.Dot(Normals[Samples / 2]) < 0.5)
+							if (Normal.Dot(Normals[FeatureSamples / 2]) < 0.5)
 							{
 								bSuitable = false;
 							}
@@ -529,10 +530,10 @@ bool BreachDecoration::UpdateFeatureMesh(FFeatureState& State, const FBreachFeat
 		Random.FRand();
 		const double Embed = FMath::Min(1.0, Support.Length * 0.18);
 		const FVector2d TextureOrigin = Roots[0] - TextureV * Embed;
-		double Profile[Samples];
-		for (int32 Index = 0; Index < Samples; ++Index)
+		double Profile[FeatureSamples];
+		for (int32 Index = 0; Index < FeatureSamples; ++Index)
 		{
-			const double T = static_cast<double>(Index) / (Samples - 1);
+			const double T = static_cast<double>(Index) / (FeatureSamples - 1);
 			const double Shoulder = 0.3 + 0.7 * FMath::Pow(FMath::Sin(UE_DOUBLE_PI * T), 0.45);
 			Profile[Index] = Shoulder * (1 - Options.Roughness * Random.FRandRange(0.15f, 0.85f));
 			Random.FRand();
@@ -547,7 +548,7 @@ bool BreachDecoration::UpdateFeatureMesh(FFeatureState& State, const FBreachFeat
 			UVs.Reset();
 			for (int32 Layer = 0; Layer < 4; ++Layer)
 			{
-				for (int32 Index = 0; Index < Samples; ++Index)
+				for (int32 Index = 0; Index < FeatureSamples; ++Index)
 				{
 					const bool bTip = Layer % 2 == 1;
 					const bool bBack = Layer >= 2;
@@ -562,13 +563,13 @@ bool BreachDecoration::UpdateFeatureMesh(FFeatureState& State, const FBreachFeat
 					}
 					else
 					{
-						const double T = static_cast<double>(Index) / (Samples - 1);
+						const double T = static_cast<double>(Index) / (FeatureSamples - 1);
 						UVs.Add(FVector2f((Column + 0.01 + T * 0.98) / Options.AtlasSize.X, (Row + 0.01 + (Distance + Embed) / (Length + Embed) * 0.98) / Options.AtlasSize.Y));
 					}
 				}
 			}
 			bValid = true;
-			for (int32 Index = 0; Index < Samples - 1; ++Index)
+			for (int32 Index = 0; Index < FeatureSamples - 1; ++Index)
 			{
 				auto Area = [&](int32 A, int32 B, int32 C)
 				{
@@ -576,7 +577,7 @@ bool BreachDecoration::UpdateFeatureMesh(FFeatureState& State, const FBreachFeat
 					const FVector3d AC = Positions[C] - Positions[A];
 					return AB.X * AC.Z - AB.Z * AC.X;
 				};
-				if (Area(Index, Index + 1, Samples + Index + 1) <= UE_DOUBLE_KINDA_SMALL_NUMBER * UE_DOUBLE_KINDA_SMALL_NUMBER || Area(Index, Samples + Index + 1, Samples + Index) <= UE_DOUBLE_KINDA_SMALL_NUMBER * UE_DOUBLE_KINDA_SMALL_NUMBER)
+				if (Area(Index, Index + 1, FeatureSamples + Index + 1) <= UE_DOUBLE_KINDA_SMALL_NUMBER * UE_DOUBLE_KINDA_SMALL_NUMBER || Area(Index, FeatureSamples + Index + 1, FeatureSamples + Index) <= UE_DOUBLE_KINDA_SMALL_NUMBER * UE_DOUBLE_KINDA_SMALL_NUMBER)
 				{
 					bValid = false;
 				}
@@ -620,15 +621,15 @@ bool BreachDecoration::UpdateFeatureMesh(FFeatureState& State, const FBreachFeat
 			Triangle(A, B, C);
 			Triangle(A, C, D);
 		};
-		for (int32 Index = 0; Index < Samples - 1; ++Index)
+		for (int32 Index = 0; Index < FeatureSamples - 1; ++Index)
 		{
-			Quad(Index, Index + 1, Samples + Index + 1, Samples + Index);
-			Quad(2 * Samples + Index, 3 * Samples + Index, 3 * Samples + Index + 1, 2 * Samples + Index + 1);
-			Quad(Index, 2 * Samples + Index, 2 * Samples + Index + 1, Index + 1);
-			Quad(Samples + Index, Samples + Index + 1, 3 * Samples + Index + 1, 3 * Samples + Index);
+			Quad(Index, Index + 1, FeatureSamples + Index + 1, FeatureSamples + Index);
+			Quad(2 * FeatureSamples + Index, 3 * FeatureSamples + Index, 3 * FeatureSamples + Index + 1, 2 * FeatureSamples + Index + 1);
+			Quad(Index, 2 * FeatureSamples + Index, 2 * FeatureSamples + Index + 1, Index + 1);
+			Quad(FeatureSamples + Index, FeatureSamples + Index + 1, 3 * FeatureSamples + Index + 1, 3 * FeatureSamples + Index);
 		}
-		Quad(0, Samples, 3 * Samples, 2 * Samples);
-		Quad(Samples - 1, 3 * Samples - 1, 4 * Samples - 1, 2 * Samples - 1);
+		Quad(0, FeatureSamples, 3 * FeatureSamples, 2 * FeatureSamples);
+		Quad(FeatureSamples - 1, 3 * FeatureSamples - 1, 4 * FeatureSamples - 1, 2 * FeatureSamples - 1);
 		if (!bTrianglesValid)
 		{
 			Error = TEXT("Feature Deco rejected a generated plate triangle.");
