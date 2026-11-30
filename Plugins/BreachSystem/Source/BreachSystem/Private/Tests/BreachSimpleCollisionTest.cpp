@@ -179,6 +179,7 @@ bool FBreachSimpleCollisionTest::RunTest(const FString& Parameters)
 	UBreachSystemSettings* Settings = GetMutableDefault<UBreachSystemSettings>();
 	if (!TestNotNull(TEXT("Movement collision settings"), Settings)) return false;
 	TGuardValue<double> ThresholdGuard(Settings->ComplexHoleSizeThreshold, 500.0);
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	FSimpleCollisionFixture Fixture;
 	const FVector Scale = Parameters == TEXT("WorldArea") ? FVector(-2, 0.1, 3) : FVector::OneVector;
 	if (!Fixture.Create(*this, Scale)) return false;

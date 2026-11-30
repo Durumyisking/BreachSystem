@@ -44,6 +44,7 @@ bool FBreachSurfaceMaterialSharedTest::RunTest(const FString& Parameters)
 	UBreachSystemSettings* Settings = GetMutableDefault<UBreachSystemSettings>();
 	if (!TestNotNull(TEXT("Global cell settings"), Settings)) return false;
 	TGuardValue<float> CellSizeGuard(Settings->CellSizeCm, 0.1f);
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	if (!TestNotNull(TEXT("Shared-material world fixture"), World))
 	{

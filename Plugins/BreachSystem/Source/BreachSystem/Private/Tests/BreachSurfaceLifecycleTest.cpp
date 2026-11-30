@@ -33,6 +33,7 @@ void FBreachSurfaceLifecycleTest::GetTests(TArray<FString>& OutBeautifiedNames, 
 
 bool FBreachSurfaceLifecycleTest::RunTest(const FString& Parameters)
 {
+	const FBreachSyncComplexCollisionGuard SyncComplex;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	AActor* Wall = World->SpawnActor<AActor>();
 	UBreachableSurfaceComponent* Surface = NewObject<UBreachableSurfaceComponent>(Wall);
