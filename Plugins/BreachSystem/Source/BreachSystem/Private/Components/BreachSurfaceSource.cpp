@@ -9,7 +9,7 @@
 
 #include "BreachSystemLog.h"
 
-bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, UE::Geometry::FDynamicMesh3& Mesh, FPlanarUVMapping (&OutUVs)[2])
+bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, FBreachSurfaceSource& OutSource)
 {
 	// 1. 원본을 검사한다. 실패하면 현재 표면은 그대로 유지한다.
 	if (!IsValid(SourceStaticMesh))
@@ -41,7 +41,8 @@ bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, UE::G
 		return false;
 	}
 
-	// 3. 정점, 삼각형, 노멀, UV, 머티리얼 ID를 복사한다. 원본 에셋은 수정하지 않는다. (Mesh가 결과물이다)
+	// 3. 정점, 삼각형, 노멀, UV, 머티리얼 ID를 복사한다. 원본 에셋은 수정하지 않는다. (경계와 UV만 결과로 남긴다)
+	UE::Geometry::FDynamicMesh3 Mesh;
 	const UE::Geometry::FStaticMeshLODResourcesToDynamicMesh::ConversionOptions Options;
 	if (!UE::Geometry::FStaticMeshLODResourcesToDynamicMesh::Convert(&LOD, Options, Mesh))
 	{
@@ -73,6 +74,8 @@ bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, UE::G
 		return false;
 	}
 
+	FBreachSurfaceSource Result;
+	Result.Bounds = FBox(MeshBounds.Min, MeshBounds.Max);
 	bool bFoundUVs[2] = { false, false };
 	for (int32 TriangleID : Mesh.TriangleIndicesItr())
 	{
@@ -93,7 +96,7 @@ bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, UE::G
 		const FVector2d UV1(SourceUV->GetElement(Elements.B));
 		const FVector2d UV2(SourceUV->GetElement(Elements.C));
 		const int32 Side = Normal.Y > 0 ? 1 : 0;
-		FPlanarUVMapping& Mapping = OutUVs[Side];
+		FPlanarUVMapping& Mapping = Result.UVs[Side];
 		if (!bFoundUVs[Side])
 		{
 			const FVector3d AB = B - A, AC = C - A;
@@ -129,5 +132,6 @@ bool BreachSurfaceSource::ReadSurface(const UStaticMesh* SourceStaticMesh, UE::G
 		return false;
 	}
 
+	OutSource = Result;
 	return true;
 }

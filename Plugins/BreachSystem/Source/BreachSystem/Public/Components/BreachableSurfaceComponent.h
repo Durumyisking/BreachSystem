@@ -10,6 +10,7 @@
 #include "Geometry/BreachCellGrid.h"
 #include "Data/BreachDecorationOptions.h"
 #include "Geometry/BreachSurfaceUV.h"
+#include "Geometry/BreachSurfaceSourceData.h"
 #include "Components/BreachSimpleCollisionQueue.h"
 #include "BreachableSurfaceComponent.generated.h"
 
@@ -43,6 +44,10 @@ public:
 #if WITH_EDITOR
 	/** 원본 표시 캐시를 무효화한다. */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	/** 저장 직전에 원본 메시에서 표면 원본을 읽어 CookedSource에 담는다. */
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	/** 원본 메시가 바뀌면 증분 쿠킹이 이 컴포넌트를 다시 저장하도록 의존성을 알린다. */
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 
 	/** 원본 컴포넌트가 파괴될 때 표시·이동 충돌 프록시도 정리한다. */
@@ -74,7 +79,7 @@ public:
 
 protected:
 	 /** 원본을 읽고 표면 상태와 미등록 Proxy를 준비한다. 메시와 충돌은 아직 반영하지 않는다. */
-	bool CreateSurfaceProxy(UE::Geometry::FDynamicMesh3& OutMesh);
+	bool CreateSurfaceProxy();
 
 	/** Proxy와 누적 피해·표면 상태를 비우고, 저장해 둔 원본 StaticMesh의 표시·충돌 상태를 복구한다. */
 	UFUNCTION(BlueprintCallable, Category="Breach")
@@ -133,6 +138,12 @@ private:
 	/** Simple 충돌 대기열에 넘길 현재 표면 값을 만든다. 완료 알림은 표면이 살아 있을 때만 대기열로 돌아온다. */
 	FBreachSimpleCollisionQueue::FInput MakeSimpleCollisionInput();
 
+	/**
+	 * 현재 StaticMesh의 표면 원본을 구한다. 쿠킹된 빌드는 쿠킹 때 저장한 값을, 그 밖에는 메시를 직접 읽는다.
+	 * 쿠킹 뒤 런타임에 바꾼 메시는 저장값이 없으므로 직접 읽으며, 렌더 데이터가 없는 서버에서는 실패한다.
+	 */
+	bool ReadSource(FBreachSurfaceSource& OutSource) const;
+
 public:
 	// Variables
 
@@ -143,6 +154,14 @@ private:
 	/** 공유 누적 파괴 규칙. 미지정 시 직접 절단만 적용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Breach", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UBreachSurfaceMaterial> SurfaceMaterial;
+
+	// 저장 때 원본 StaticMesh에서 읽은 표면 원본. 서버 쿠킹은 메시 렌더 데이터를 빼므로 런타임에는 다시 읽을 수 없다.
+	// 쿠킹된 빌드만 이 값을 쓴다. 에디터는 항상 메시를 직접 읽으므로 저장된 값이 낡아도 영향이 없고, 쿠킹 저장이 다시 계산한다.
+	UPROPERTY()
+	FBreachSurfaceSource CookedSource;
+	// CookedSource를 읽은 메시. 지금 메시와 다르면 CookedSource를 쓰지 않는다.
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> CookedSourceMesh;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> DisplayMaterialInstance;
