@@ -15,9 +15,6 @@ public class BreachTest : ModuleRules
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
-			"AIModule",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
 
@@ -30,7 +27,6 @@ public class BreachTest : ModuleRules
 		PublicIncludePaths.AddRange(new string[] {
 			"BreachTest",
 			"BreachTest/Variant_Shooter",
-			"BreachTest/Variant_Shooter/AI",
 			"BreachTest/Variant_Shooter/UI",
 			"BreachTest/Variant_Shooter/Weapons"
 		});
