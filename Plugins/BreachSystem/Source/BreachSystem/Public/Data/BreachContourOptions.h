@@ -61,7 +61,7 @@ struct BREACHSYSTEM_API FBreachContourOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
 	float MaxDisplacementFraction = 0.25f;
 
-	/** Zero means a fresh contour per generation; nonzero produces repeatable results. */
+	/** Zero is random: each generation makes a fresh contour, so it is recommended for single-player use only. Nonzero produces repeatable results. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bEnabled"))
 	int32 Seed = 0;
 

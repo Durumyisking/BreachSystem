@@ -22,6 +22,12 @@ public:
 		return BreachSourceOption.Contour;
 	}
 
+	/** 현재 채택된 커터 설정. 같은 설정으로 준비한 다른 컴포넌트는 같은 커터를 만든다. */
+	const FBreachSourceOption& GetBreachSourceOption() const
+	{
+		return BreachSourceOption;
+	}
+
 	/** 원형 커터를 설정한다. MicroDepth는 cm 단위이며, 0이면 윤곽 변형을 끈다. Seed 0은 매번 새 윤곽을 만든다. */
 	UFUNCTION(BlueprintCallable, Category="Breach|Binding")
 	void BindCircle(float Radius, int32 Segments = 32, float MicroDepth = 0.f, int32 Seed = 0);
@@ -39,6 +45,9 @@ public:
 	 * bApplyContour가 false이면 변형 전 형상을 사용한다. X 또는 Z 스케일이 0이거나 커터 준비에 실패하면 false를 반환한다.
 	 */
 	bool ResolveCutterPolygon(const FTransform& SurfaceTransform, const FVector& HitPosition, UE::Geometry::FGeneralPolygon2d& OutPolygon, bool bApplyContour = true);
+
+	/** ResolveCutterPolygon과 같지만 피격 위치를 이미 표면 로컬 XZ로 받는다. 피격 기록은 로컬 값만 가지고 있다. */
+	bool ResolveLocalCutterPolygon(const FVector& Scale, const FVector2d& LocalHit, UE::Geometry::FGeneralPolygon2d& OutPolygon, bool bApplyContour = true);
 
 protected:
 	/** 직렬화된 설정으로 런타임 커터 캐시를 준비한다. */
