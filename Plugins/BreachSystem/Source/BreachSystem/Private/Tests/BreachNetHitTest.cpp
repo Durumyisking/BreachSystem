@@ -24,7 +24,15 @@ struct FBreachNetHitTestAccess
 			Client->HitSources = Server->HitSources;
 		}
 		Client->HitLog = TArray<FBreachNetHit>(Server->HitLog.GetData(), FMath::Min(HitCount, Server->HitLog.Num()));
+		Client->ResetCount = Server->ResetCount;
 		Client->OnRep_HitLog();
+	}
+
+	// 테스트 전용: 게임이 BP에서 부르는 것처럼 벽을 되돌린다.
+	static bool Reset(UBreachableSurfaceComponent* Surface)
+	{
+		check(Surface);
+		return Surface->ResetSurface();
 	}
 
 	static int32 LogNum(const UBreachableSurfaceComponent* Surface)
@@ -177,6 +185,67 @@ bool FBreachNetHitReplayTest::RunTest(const FString& Parameters)
 		Client.Hit(0, 0);
 		TestFalse(TEXT("A client wall ignores local damage"), FBreachAsyncBreachTestAccess::HasProxy(Client.Surface));
 		TestEqual(TEXT("A client wall records nothing"), FBreachNetHitTestAccess::LogNum(Client.Surface), 0);
+	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBreachNetResetReplayTest, "BreachSystem.Net.ResetReplay", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBreachNetResetReplayTest::RunTest(const FString& Parameters)
+{
+	using namespace BreachNetHitTest;
+	TGuardValue<bool> Async(GetMutableDefault<UBreachSystemSettings>()->bAsyncBreach, true);
+
+	// 서버가 뚫은 뒤, 접속해 있던 클라이언트가 그 기록을 받는다.
+	FWall Server;
+	FWall Connected;
+	for (const FVector2d& Shot : CircleShots)
+	{
+		const FBreachSyncBreachGuard SyncBreach;
+		Server.Hit(Shot.X, Shot.Y);
+	}
+	FBreachNetHitTestAccess::Receive(Server.Surface, Connected.Surface, UE_ARRAY_COUNT(CircleShots), true);
+	if (!TestTrue(TEXT("Connected client applies the first hits"), FBreachAsyncBreachTestAccess::Wait(Connected.Surface)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The first hits opened the connected wall"), FBreachAsyncBreachTestAccess::HasProxy(Connected.Surface));
+
+	// 서버가 벽을 되돌리고 다른 곳을 쏜다. 기록은 되돌린 뒤의 피격만 남는다.
+	TestTrue(TEXT("The server resets its wall"), FBreachNetHitTestAccess::Reset(Server.Surface));
+	TestEqual(TEXT("Reset clears the hit log"), FBreachNetHitTestAccess::LogNum(Server.Surface), 0);
+	for (const FVector2d& Shot : BoxShots)
+	{
+		const FBreachSyncBreachGuard SyncBreach;
+		Server.Hit(Shot.X, Shot.Y);
+	}
+	TestEqual(TEXT("Only hits after the reset are recorded"), FBreachNetHitTestAccess::LogNum(Server.Surface), static_cast<int32>(UE_ARRAY_COUNT(BoxShots)));
+	TestTrue(TEXT("The reset removed the first holes on the server"), FBreachAsyncBreachTestAccess::Solid(Server.Surface, FVector2d(0, 0)));
+	const TArray<FVector2d> ServerOutline = FBreachNetHitTestAccess::Outline(Server.Surface);
+
+	// 접속해 있던 클라이언트: 리셋 번호가 바뀐 것을 보고 되돌린 뒤 새 기록만 적용한다.
+	FBreachNetHitTestAccess::Receive(Server.Surface, Connected.Surface, UE_ARRAY_COUNT(BoxShots), true);
+	if (TestTrue(TEXT("Connected client finishes after the reset"), FBreachAsyncBreachTestAccess::Wait(Connected.Surface)))
+	{
+		TestTrue(TEXT("Connected client drops the holes made before the reset"), FBreachAsyncBreachTestAccess::Solid(Connected.Surface, FVector2d(0, 0)));
+		TestTrue(TEXT("Connected client matches the server after the reset bit for bit"), FBreachNetHitTestAccess::Outline(Connected.Surface) == ServerOutline);
+	}
+
+	// 늦게 들어온 클라이언트: 되돌린 뒤의 기록만 받아 같은 벽을 만든다.
+	{
+		FWall Late;
+		FBreachNetHitTestAccess::Receive(Server.Surface, Late.Surface, UE_ARRAY_COUNT(BoxShots), true);
+		if (TestTrue(TEXT("Late client finishes"), FBreachAsyncBreachTestAccess::Wait(Late.Surface)))
+		{
+			TestTrue(TEXT("Late client matches the server after the reset bit for bit"), FBreachNetHitTestAccess::Outline(Late.Surface) == ServerOutline);
+		}
+	}
+
+	// 클라이언트에서 부른 리셋은 무시한다. 서버 충돌과 어긋나기 때문이다.
+	{
+		AddExpectedMessage(TEXT("ignored ResetSurface on a client"), EAutomationExpectedMessageFlags::Contains, 1);
+		Connected.Wall->SetRole(ROLE_SimulatedProxy);
+		TestFalse(TEXT("A client cannot reset a replicated wall"), FBreachNetHitTestAccess::Reset(Connected.Surface));
+		TestTrue(TEXT("The client keeps the server's holes"), FBreachNetHitTestAccess::Outline(Connected.Surface) == ServerOutline);
 	}
 	return !HasAnyErrors();
 }

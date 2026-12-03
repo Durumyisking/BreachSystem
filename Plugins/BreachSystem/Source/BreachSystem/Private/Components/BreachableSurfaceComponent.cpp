@@ -381,6 +381,29 @@ bool UBreachableSurfaceComponent::UpdateMesh(UE::Geometry::FDynamicMesh3&& Mesh,
 
 bool UBreachableSurfaceComponent::ResetSurface()
 {
+	// 복제되는 벽은 서버만 되돌린다. 클라이언트가 혼자 되돌리면 서버 충돌과 어긋난다.
+	if (GetOwnerRole() != ROLE_Authority)
+	{
+		UE_LOG(LogBreachableSurface, Warning, TEXT("%s ignored ResetSurface on a client; only the server can reset a replicated wall."), *GetName());
+		return false;
+	}
+
+	// 기록을 비우고 리셋 번호를 올린다. 늦게 들어온 클라이언트는 되돌린 뒤의 기록만 받는다. 잠든 벽은 깨워야 나간다.
+	HitLog.Reset();
+	AppliedHitCount = 0;
+	bWarnedHitLogFull = false;
+	++ResetCount;
+	AppliedResetCount = ResetCount;
+	if (AActor* Owner = GetOwner())
+	{
+		Owner->FlushNetDormancy();
+	}
+	RestoreOriginalSurface();
+	return true;
+}
+
+void UBreachableSurfaceComponent::RestoreOriginalSurface()
+{
 	InvalidateBreachJobs(false);
 	SimpleCollisionQueue.Invalidate();
 	PendingDecorationCuts.Reset();
@@ -419,8 +442,6 @@ bool UBreachableSurfaceComponent::ResetSurface()
 	Model.SimpleCollision = FBreachSimpleCollision();
 	Layout.SurfaceUVs[0] = FPlanarUVMapping();
 	Layout.SurfaceUVs[1] = FPlanarUVMapping();
-
-	return true;
 }
 
 void UBreachableSurfaceComponent::HandleBreachDamage(UPrimitiveComponent* HitComponent, const FDamageEvent& DamageEvent, AActor* DamageCauser, float DamageAmount)
@@ -620,6 +641,14 @@ UBreachSourceComponent* UBreachableSurfaceComponent::GetHitCutter(int32 Index)
 
 void UBreachableSurfaceComponent::OnRep_HitLog()
 {
+	// 서버가 벽을 되돌렸으면 이 벽도 되돌리고 그 뒤 기록부터 적용한다. 늦게 들어온 클라이언트는 새 벽을 한 번 되돌릴 뿐이다.
+	if (AppliedResetCount != ResetCount)
+	{
+		RestoreOriginalSurface();
+		AppliedResetCount = ResetCount;
+		AppliedHitCount = 0;
+	}
+
 	// 받은 순서대로 적용한다. 늦게 들어온 클라이언트는 전체 기록을 받아 처음부터 같은 순서로 만든다.
 	while (AppliedHitCount < HitLog.Num())
 	{
@@ -642,6 +671,7 @@ void UBreachableSurfaceComponent::GetLifetimeReplicatedProps(TArray<FLifetimePro
 	DISABLE_ALL_CLASS_REPLICATED_PROPERTIES(UStaticMeshComponent, EFieldIteratorFlags::IncludeSuper);
 	DOREPLIFETIME(UBreachableSurfaceComponent, HitSources);
 	DOREPLIFETIME(UBreachableSurfaceComponent, HitLog);
+	DOREPLIFETIME(UBreachableSurfaceComponent, ResetCount);
 }
 
 void UBreachableSurfaceComponent::EnqueueBreachHit(FBreachHitInput&& Hit, bool bCreatedProxy)
@@ -785,7 +815,7 @@ void UBreachableSurfaceComponent::CommitBreachJob(const TSharedPtr<FBreachJob, E
 		// 처음 만든 Proxy에서 아무것도 자르지 못했다. 기다리는 피격과 그 재질은 남겨 두고 표면만 원래대로 되돌린다.
 		TSharedPtr<FBreachJob, ESPMode::ThreadSafe> Pending = MoveTemp(PendingBreachJob);
 		TArray<TObjectPtr<UBreachSurfaceMaterial>> Materials = BreachJobMaterials;
-		ResetSurface();
+		RestoreOriginalSurface();
 		PendingBreachJob = MoveTemp(Pending);
 		BreachJobMaterials = MoveTemp(Materials);
 	}
@@ -963,7 +993,7 @@ bool UBreachableSurfaceComponent::CutRegions(TConstArrayView<FGeneralPolygon2d> 
 	{
 		if (!bHadProxy)
 		{
-			ResetSurface();
+			RestoreOriginalSurface();
 		}
 		return false;
 	}

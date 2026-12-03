@@ -74,6 +74,8 @@ public:
 	/**
 	 * 표면 로컬 XZ의 단순 다각형을 빼고, 원본 경계와 변을 공유하지 않는 분리 영역도 제거한다.
 	 * 삼각분할·입체 메시·UV·충돌을 갱신한다. 실패 시 기존 표면을 유지하며, true가 실제 면적 감소를 뜻하지는 않는다.
+	 * 테스트 전용 도구: 정해진 모양을 바로 잘라 충돌·Deco·Proxy 동작을 검사할 때 쓴다.
+	 * 피격 기록(HitLog)을 거치지 않아 네트워크 게임에서 클라이언트에 동기화되지 않으므로 게임 코드에서 쓰지 않는다.
 	 */
 	bool ApplyCutterPolygon(const UE::Geometry::FPolygon2d& Cutter, EBreachSurfaceSide Side = EBreachSurfaceSide::Front);
 
@@ -86,7 +88,10 @@ protected:
 	 /** 원본을 읽고 표면 상태와 미등록 Proxy를 준비한다. 메시와 충돌은 아직 반영하지 않는다. */
 	bool CreateSurfaceProxy();
 
-	/** Proxy와 누적 피해·표면 상태를 비우고, 저장해 둔 원본 StaticMesh의 표시·충돌 상태를 복구한다. */
+	/**
+	 * 벽을 처음 상태로 되돌리고 클라이언트에도 똑같이 되돌리게 한다. 피격 기록을 비우고 리셋 번호를 올린다.
+	 * 복제되는 벽은 서버(권한이 있는 쪽)만 되돌릴 수 있다. 클라이언트에서 부르면 아무것도 하지 않고 false다.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Breach")
 	bool ResetSurface();
 
@@ -142,6 +147,11 @@ private:
 	UBreachSourceComponent* GetHitCutter(int32 Index);
 	UFUNCTION()
 	void OnRep_HitLog();
+	/**
+	 * Proxy와 누적 피해·표면 상태를 비우고, 저장해 둔 원본 StaticMesh의 표시·충돌 상태를 복구한다. 피격 기록은 건드리지 않는다.
+	 * 첫 피격이 아무것도 못 잘랐을 때의 되돌리기는 서버와 클라이언트가 각자 같은 계산으로 하므로 이 함수를 직접 쓴다.
+	 */
+	void RestoreOriginalSurface();
 
 	/** 피격을 대기열에 넣고, 실행 중인 브리칭 작업이 없으면 바로 시작한다. bCreatedProxy는 이 피격이 Proxy를 처음 만들었다는 뜻이다. */
 	void EnqueueBreachHit(FBreachHitInput&& Hit, bool bCreatedProxy);
@@ -195,11 +205,15 @@ private:
 	TArray<FBreachNetSource> HitSources;
 	UPROPERTY(ReplicatedUsing=OnRep_HitLog)
 	TArray<FBreachNetHit> HitLog;
+	// 서버가 ResetSurface로 벽을 되돌린 횟수. 바뀌면 클라이언트도 되돌리고 그 뒤 기록부터 적용한다.
+	UPROPERTY(ReplicatedUsing=OnRep_HitLog)
+	int32 ResetCount = 0;
 	// HitSources와 같은 인덱스의 커터 사본
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBreachSourceComponent>> HitCutters;
-	// 이 기계가 적용한 HitLog 수
+	// 이 기계가 적용한 HitLog 수와 리셋 번호
 	int32 AppliedHitCount = 0;
+	int32 AppliedResetCount = 0;
 	bool bWarnedHitLogFull = false;
 
 	UPROPERTY(Transient)
