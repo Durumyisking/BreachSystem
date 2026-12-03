@@ -4,11 +4,9 @@
 
 ## 플러그인
 
-### 1. 동기화되지 않는 공개 API
-벽을 바꾸는 함수 중 `ApplyCutterPolygon`(C++)과 `ResetSurface`(BP 호출 가능)는 피격 기록(`HitLog`)을 거치지 않는다. 서버에서 부르면 서버 벽만 바뀌고 클라이언트는 그대로다.
-- 지금 게임과 에셋은 둘 다 부르지 않는다.
-- 할 일: 기록에 태워 동기화하거나, 네트워크 게임에서는 막고 "서버 전용, 동기화 안 됨"을 문서화한다.
-- 위치: `Plugins/BreachSystem/Source/BreachSystem/Private/Components/BreachableSurfaceComponent.cpp`의 `ApplyCutterPolygon`, `ResetSurface`
+### 1. 동기화되지 않는 공개 API (완료, 2026-12-03)
+- `ResetSurface`: 서버가 피격 기록을 비우고 리셋 번호(`ResetCount`)를 올린다. 클라이언트는 번호가 바뀌면 벽을 되돌리고, 그 뒤 기록만 적용한다. 클라이언트에서 부르면 무시한다.
+- `ApplyCutterPolygon`: 테스트 전용 도구로 주석에 적었다. 피격 기록을 거치지 않아 동기화되지 않으므로 게임 코드에서 쓰지 않는다.
 
 ### 2. 배포 서버 OS에서 구멍이 같은지 확인
 "서버와 클라이언트 구멍이 비트 단위로 같다"는 결과는 같은 Windows 바이너리끼리 확인한 것이다. 리눅스 서버처럼 컴파일러가 다르면 부동소수 계산이 미세하게 달라 구멍이 어긋날 수 있다.

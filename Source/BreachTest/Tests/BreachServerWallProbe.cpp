@@ -4,6 +4,7 @@
 // 실행(서버): BreachTestServer.exe 또는 UnrealEditor-Cmd.exe BreachTest.uproject /Game/Level/LV_Test -server -ExecCmds="BreachTest.ServerWallProbe [벽 액터 이름]"
 //   -BreachProbeClients=N: 클라이언트 N명이 붙을 때까지 기다렸다가 쏜다. -BreachProbeDelay=초: 접속 뒤 쏘기 전에 기다린다.
 //   -BreachProbeExtraShots=N: 구멍이 열린 뒤 위아래로 N발 더 쏜다. -BreachProbeLinger=초: 판정 뒤 늦은 접속을 위해 더 켜 둔다.
+//   -BreachProbeReset: 다 쏜 뒤 ResetSurface로 벽을 되돌리고 구멍 자리와 위쪽을 다시 쏜다. 클라이언트도 되돌린 뒤의 벽과 같아야 한다.
 // 실행(클라이언트): UnrealEditor-Cmd.exe BreachTest.uproject 127.0.0.1 -game -ExecCmds="BreachTest.ClientWallProbe [벽 액터 이름]"
 
 #include "CoreMinimal.h"
@@ -77,6 +78,17 @@ struct FBreachWallProbeSurfaceAccess
 	static int32 AppliedHits(const UBreachableSurfaceComponent& Surface)
 	{
 		return Surface.AppliedHitCount;
+	}
+
+	static int32 Resets(const UBreachableSurfaceComponent& Surface)
+	{
+		return Surface.AppliedResetCount;
+	}
+
+	// 테스트 전용: 게임이 BP에서 부르는 것처럼 서버 벽을 되돌린다.
+	static bool Reset(UBreachableSurfaceComponent& Surface)
+	{
+		return Surface.ResetSurface();
 	}
 
 	static bool IsBusy(const UBreachableSurfaceComponent& Surface)
@@ -195,8 +207,8 @@ namespace
 		bool bDeco = false;
 		int32 UVElements = 0;
 		FBreachWallProbeSurfaceAccess::DisplayState(Surface, bDeco, UVElements);
-		UE_LOG(LogBreachTest, Display, TEXT("[%s] surface fingerprint=0x%08x vertices=%d appliedHits=%d deco=%d uvElements=%d"),
-			Tag, Crc, Vertices, FBreachWallProbeSurfaceAccess::AppliedHits(Surface), bDeco ? 1 : 0, UVElements);
+		UE_LOG(LogBreachTest, Display, TEXT("[%s] surface fingerprint=0x%08x vertices=%d appliedHits=%d resets=%d deco=%d uvElements=%d"),
+			Tag, Crc, Vertices, FBreachWallProbeSurfaceAccess::AppliedHits(Surface), FBreachWallProbeSurfaceAccess::Resets(Surface), bDeco ? 1 : 0, UVElements);
 	}
 
 	class FServerWallProbe
@@ -236,6 +248,8 @@ namespace
 		EStage Stage = EStage::Firing;
 		int32 Shots = 0;
 		int32 ExtraShotsFired = 0;
+		bool bResetAfterShots = false;
+		bool bDidReset = false;
 		int32 WaitClients = 0;
 		double FireDelaySeconds = 0;
 		double LingerSeconds = 0;
@@ -258,6 +272,7 @@ namespace
 		FParse::Value(FCommandLine::Get(), TEXT("BreachProbeDelay="), FireDelaySeconds);
 		FParse::Value(FCommandLine::Get(), TEXT("BreachProbeExtraShots="), ExtraShots);
 		FParse::Value(FCommandLine::Get(), TEXT("BreachProbeLinger="), LingerSeconds);
+		bResetAfterShots = FParse::Param(FCommandLine::Get(), TEXT("BreachProbeReset"));
 		UE_LOG(LogBreachTest, Display, TEXT("[ServerWallProbe] start map=%s netMode=%d begunPlay=%d waitClients=%d linger=%.0f"),
 			*InWorld.GetMapName(), static_cast<int32>(InWorld.GetNetMode()), InWorld.HasBegunPlay() ? 1 : 0, WaitClients, LingerSeconds);
 		if (!InWorld.HasBegunPlay())
@@ -471,6 +486,20 @@ namespace
 
 		if (Now - OpenedTime < SettleSeconds)
 		{
+			return true;
+		}
+
+		// 벽을 되돌린 뒤 구멍 자리와 그 위를 다시 쏜다. 최종 판정은 되돌린 뒤의 벽으로 한다.
+		if (bResetAfterShots && !bDidReset)
+		{
+			LogFingerprint(*Surface, TEXT("ServerWallProbe"));
+			const bool bReset = FBreachWallProbeSurfaceAccess::Reset(*Surface);
+			bDidReset = true;
+			UE_LOG(LogBreachTest, Display, TEXT("[ServerWallProbe] reset the wall (%d); firing again"), bReset ? 1 : 0);
+			const FVector Above = ExtraStarts.IsEmpty() ? HoleStart : ExtraStarts[0];
+			ExtraStarts = {HoleStart, Above};
+			ExtraShotsFired = 0;
+			LastShotTime = 0;
 			return true;
 		}
 
