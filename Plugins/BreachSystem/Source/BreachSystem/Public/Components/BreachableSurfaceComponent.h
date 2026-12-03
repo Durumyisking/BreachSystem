@@ -128,6 +128,8 @@ private:
 	 * 복사한 작업에만 쓴다. 옮겨 온 작업이면 표면의 Simple 상태가 비어 있어 합칠 것이 없다.
 	 */
 	void RestoreWork(FBreachSurfaceWork& Work, bool bMergeSimpleBuild = false);
+	/** 데디 서버는 그리지 않으므로 Deco와 메시 노멀·UV를 만들지 않는다. 충돌과 표면 상태는 이것들을 읽지 않는다. */
+	bool BuildsDisplay() const;
 
 	/**
 	 * 피격 기록 하나를 표면에 적용한다. 서버와 클라이언트가 모두 이 함수로만 자른다.

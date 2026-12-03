@@ -351,7 +351,7 @@ bool UBreachableSurfaceComponent::UpdateMesh(UE::Geometry::FDynamicMesh3&& Mesh,
 	}
 
 	SimpleCollisionQueue.Queue(MakeSimpleCollisionInput());
-	if (!PendingDecorationCuts.IsEmpty())
+	if (!PendingDecorationCuts.IsEmpty() && BuildsDisplay())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("PlanarBreach | Update decorations");
 		const bool bHasMaterial = IsValid(SurfaceMaterial);
@@ -890,7 +890,13 @@ FBreachSurfaceWork UBreachableSurfaceComponent::TakeWork(bool bCopy)
 	// 고정 값은 계산이 바꾸지 않으므로 복사만 하고 RestoreWork도 돌려받지 않는다.
 	Work.Layout = Layout;
 	Work.bPublished = IsValid(SurfaceProxy) && SurfaceProxy->IsRegistered();
+	Work.bBuildDisplay = BuildsDisplay();
 	return Work;
+}
+
+bool UBreachableSurfaceComponent::BuildsDisplay() const
+{
+	return GetNetMode() != NM_DedicatedServer;
 }
 
 void UBreachableSurfaceComponent::RestoreWork(FBreachSurfaceWork& Work, bool bMergeSimpleBuild)
@@ -924,7 +930,10 @@ bool UBreachableSurfaceComponent::ApplyCutterPolygon(const FPolygon2d& InCutter,
 		return true;
 	}
 
-	FBreachSurfaceWork::BuildSurfaceAttributes(Mesh, Layout.OriginalBounds, Layout.SurfaceUVs);
+	if (BuildsDisplay())
+	{
+		FBreachSurfaceWork::BuildSurfaceAttributes(Mesh, Layout.OriginalBounds, Layout.SurfaceUVs);
+	}
 	const bool bUpdated = UpdateMesh(MoveTemp(Mesh), Side);
 	return bUpdated;
 }
