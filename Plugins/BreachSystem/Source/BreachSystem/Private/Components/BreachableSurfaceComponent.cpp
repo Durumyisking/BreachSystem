@@ -23,6 +23,8 @@
 #include "Engine/StaticMesh.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "Engine/NetworkSettings.h"
+#include "Net/UnrealNetwork.h"
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #endif
@@ -50,6 +52,8 @@ UBreachableSurfaceComponent::UBreachableSurfaceComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	// 피격 기록을 클라이언트에 보낸다. 벽 액터도 복제해야 실제로 나간다.
+	SetIsReplicatedByDefault(true);
 }
 
 #if WITH_EDITOR
@@ -426,6 +430,12 @@ void UBreachableSurfaceComponent::HandleBreachDamage(UPrimitiveComponent* HitCom
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("PlanarBreach | Total");
 
+		// 복제되는 벽은 서버의 피격 기록만 따른다. 클라이언트가 직접 받은 피해로 자르면 서버와 어긋난다.
+		if (GetOwnerRole() != ROLE_Authority)
+		{
+			return;
+		}
+
 		// 검증: 이 표면의 피격이며 피해량이 유효해야 한다.
 		if (!IsValid(HitComponent) || (HitComponent != this && HitComponent != SurfaceProxy && HitComponent != SimpleProxy))
 		{
@@ -452,52 +462,186 @@ void UBreachableSurfaceComponent::HandleBreachDamage(UPrimitiveComponent* HitCom
 
 		const FPointDamageEvent& PointDamage = static_cast<const FPointDamageEvent&>(DamageEvent);
 
-		// 누적 규칙은 Material에서만 읽는다. 미지정 표면은 직접 절단만 수행한다.
-		const UBreachSurfaceMaterial* Material = SurfaceMaterial.Get();
-		bool bAccumulate = false;
-		if (IsValid(Material))
+		// 복제 배열은 net.MaxRepArraySize(기본 2048)개를 넘으면 클라이언트에 보내지 못한다.
+		// 넘친 피격을 서버만 적용하면 클라이언트와 어긋나므로 받지 않는다. 혼자 하는 게임은 보낼 곳이 없어 제한하지 않는다.
+		if (GetNetMode() != NM_Standalone && HitLog.Num() >= UNetworkSettings::DefaultMaxRepArraySize)
 		{
-			bAccumulate = Material->Accumulation.bEnabled && Source->BreachDamage != 0;
-		}
-		else
-		{
-			UE_LOG(LogBreachableSurface, Verbose, TEXT("%s has no SurfaceMaterial; using direct cutting only. Assign a SurfaceMaterial asset to enable accumulation."), *GetName());
-		}
-
-		// 앞의 ValidCheck이 통과하면 프록시를 생성한다. 원본 메시를 읽으므로 피격한 프레임에 한다.
-		const bool bHadProxy = IsValid(SurfaceProxy);
-		if (!bHadProxy)
-		{
-			const bool bInitialized = CreateSurfaceProxy();
-			if (!bInitialized)
+			if (!bWarnedHitLogFull)
 			{
-				return;
+				UE_LOG(LogBreachableSurface, Warning, TEXT("%s reached %d network hits and ignores further breach hits."), *GetName(), HitLog.Num());
+				bWarnedHitLogFull = true;
 			}
+			return;
 		}
 
-		const FVector LocalImpact = GetComponentTransform().InverseTransformPosition(PointDamage.HitInfo.ImpactPoint);
-		const double FrontDistance = FMath::Abs(LocalImpact.Y - Layout.OriginalDepthRange.X);
-		const double BackDistance = FMath::Abs(LocalImpact.Y - Layout.OriginalDepthRange.Y);
-		const EBreachSurfaceSide Side = FrontDistance <= BackDistance ? EBreachSurfaceSide::Front : EBreachSurfaceSide::Back;
-
-		// 입력: 계산이 컴포넌트와 피해 원인을 읽지 않도록 피격 순간의 값을 담는다.
-		FBreachHitInput Hit;
-		Hit.HitInfo = PointDamage.HitInfo;
-		Hit.LocalPoint = FVector2d(LocalImpact.X, LocalImpact.Z);
-		Hit.Side = Side;
-		Hit.ComponentScale = GetComponentScale();
-		Hit.Material = Material;
-		Hit.BreachDamage = Source->BreachDamage;
-		Hit.bAccumulate = bAccumulate;
-		// 누적 파손이 없을 때 쓸 총알 커터와, 그 윤곽을 자를 수 없을 때 다시 시도할 기본 커터
-		Hit.bHasCutter = Source->ResolveCutterPolygon(GetComponentTransform(), PointDamage.HitInfo.ImpactPoint, Hit.Cutter);
-		if (Hit.bHasCutter)
+		const int32 SourceIndex = FindOrAddHitSource(*Source);
+		if (SourceIndex == INDEX_NONE)
 		{
-			Hit.bHasBaseCutter = Source->ResolveCutterPolygon(GetComponentTransform(), PointDamage.HitInfo.ImpactPoint, Hit.BaseCutter, false);
+			return;
 		}
 
-		EnqueueBreachHit(MoveTemp(Hit), !bHadProxy);
+		// 기록: 클라이언트가 받을 float 값으로 서버도 계산해야 같은 구멍이 난다.
+		FBreachNetHit Record;
+		Record.LocalPoint = FVector3f(GetComponentTransform().InverseTransformPosition(PointDamage.HitInfo.ImpactPoint));
+		Record.Source = static_cast<uint8>(SourceIndex);
+		if (!ApplyNetHit(Record, &PointDamage.HitInfo))
+		{
+			return;
+		}
+
+		// 적용한 피격만 클라이언트에 보낸다. 잠든 벽은 깨워야 바뀐 기록이 나간다.
+		HitLog.Add(Record);
+		AppliedHitCount = HitLog.Num();
+		if (AActor* Owner = GetOwner())
+		{
+			Owner->FlushNetDormancy();
+		}
 	}
+}
+
+bool UBreachableSurfaceComponent::ApplyNetHit(const FBreachNetHit& Record, const FHitResult* SourceHit)
+{
+	// 검증: 기록이 가리키는 커터가 있어야 한다.
+	UBreachSourceComponent* Cutter = GetHitCutter(Record.Source);
+	if (!IsValid(Cutter))
+	{
+		UE_LOG(LogBreachableSurface, Warning, TEXT("%s skipped a hit because breach source %d is missing."), *GetName(), Record.Source);
+		return false;
+	}
+	const float BreachDamage = HitSources[Record.Source].BreachDamage;
+
+	// 누적 규칙은 Material에서만 읽는다. 미지정 표면은 직접 절단만 수행한다.
+	const UBreachSurfaceMaterial* Material = SurfaceMaterial.Get();
+	bool bAccumulate = false;
+	if (IsValid(Material))
+	{
+		bAccumulate = Material->Accumulation.bEnabled && BreachDamage != 0;
+	}
+	else
+	{
+		UE_LOG(LogBreachableSurface, Verbose, TEXT("%s has no SurfaceMaterial; using direct cutting only. Assign a SurfaceMaterial asset to enable accumulation."), *GetName());
+	}
+
+	// 앞의 ValidCheck이 통과하면 프록시를 생성한다. 원본 메시를 읽으므로 피격한 프레임에 한다.
+	const bool bHadProxy = IsValid(SurfaceProxy);
+	if (!bHadProxy)
+	{
+		const bool bInitialized = CreateSurfaceProxy();
+		if (!bInitialized)
+		{
+			return false;
+		}
+	}
+
+	const FVector LocalImpact(Record.LocalPoint);
+	const double FrontDistance = FMath::Abs(LocalImpact.Y - Layout.OriginalDepthRange.X);
+	const double BackDistance = FMath::Abs(LocalImpact.Y - Layout.OriginalDepthRange.Y);
+	const EBreachSurfaceSide Side = FrontDistance <= BackDistance ? EBreachSurfaceSide::Front : EBreachSurfaceSide::Back;
+
+	// 입력: 계산이 컴포넌트와 피해 원인을 읽지 않도록 피격 순간의 값을 담는다.
+	FBreachHitInput Hit;
+	if (SourceHit)
+	{
+		Hit.HitInfo = *SourceHit;
+	}
+	else
+	{
+		// 클라이언트에는 서버의 트레이스 결과가 없다. 파편과 OnBreached가 쓰는 위치와 면 방향만 채운다.
+		const FVector Face = Side == EBreachSurfaceSide::Front ? -FVector::YAxisVector : FVector::YAxisVector;
+		Hit.HitInfo.bBlockingHit = true;
+		Hit.HitInfo.ImpactPoint = GetComponentTransform().TransformPosition(LocalImpact);
+		Hit.HitInfo.Location = Hit.HitInfo.ImpactPoint;
+		Hit.HitInfo.ImpactNormal = GetComponentTransform().TransformVector(Face).GetSafeNormal();
+		Hit.HitInfo.Normal = Hit.HitInfo.ImpactNormal;
+		Hit.HitInfo.HitObjectHandle = FActorInstanceHandle(GetOwner());
+		Hit.HitInfo.Component = this;
+	}
+	Hit.LocalPoint = FVector2d(LocalImpact.X, LocalImpact.Z);
+	Hit.Side = Side;
+	Hit.ComponentScale = GetComponentScale();
+	Hit.Material = Material;
+	Hit.BreachDamage = BreachDamage;
+	Hit.bAccumulate = bAccumulate;
+	// 누적 파손이 없을 때 쓸 총알 커터와, 그 윤곽을 자를 수 없을 때 다시 시도할 기본 커터
+	Hit.bHasCutter = Cutter->ResolveLocalCutterPolygon(Hit.ComponentScale, Hit.LocalPoint, Hit.Cutter);
+	if (Hit.bHasCutter)
+	{
+		Hit.bHasBaseCutter = Cutter->ResolveLocalCutterPolygon(Hit.ComponentScale, Hit.LocalPoint, Hit.BaseCutter, false);
+	}
+
+	EnqueueBreachHit(MoveTemp(Hit), !bHadProxy);
+	return true;
+}
+
+int32 UBreachableSurfaceComponent::FindOrAddHitSource(const UBreachSourceComponent& Source)
+{
+	FBreachNetSource Entry;
+	Entry.Option = Source.GetBreachSourceOption();
+	Entry.BreachDamage = Source.BreachDamage;
+	for (int32 Index = 0; Index < HitSources.Num(); ++Index)
+	{
+		if (FBreachNetSource::StaticStruct()->CompareScriptStruct(&HitSources[Index], &Entry, PPF_None))
+		{
+			return Index;
+		}
+	}
+
+	// 기록의 커터 인덱스는 uint8이다.
+	if (HitSources.Num() > MAX_uint8)
+	{
+		UE_LOG(LogBreachableSurface, Warning, TEXT("%s already has %d breach sources and ignores the hit from %s."), *GetName(), HitSources.Num(), *Source.GetPathName());
+		return INDEX_NONE;
+	}
+	return HitSources.Add(MoveTemp(Entry));
+}
+
+UBreachSourceComponent* UBreachableSurfaceComponent::GetHitCutter(int32 Index)
+{
+	if (!HitSources.IsValidIndex(Index))
+	{
+		return nullptr;
+	}
+	if (HitCutters.Num() < HitSources.Num())
+	{
+		HitCutters.SetNum(HitSources.Num());
+	}
+
+	if (!IsValid(HitCutters[Index]))
+	{
+		// 서버도 무기의 컴포넌트 대신 같은 설정으로 준비한 이 사본을 쓴다. 그래야 클라이언트와 같은 커터가 나온다.
+		// 액터에 붙이지 않는다. 벽 액터의 컴포넌트가 되면 FindComponentByClass 같은 조회에 섞인다.
+		UBreachSourceComponent* Cutter = NewObject<UBreachSourceComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		Cutter->BreachDamage = HitSources[Index].BreachDamage;
+		Cutter->UpdateBreachSourceOption(HitSources[Index].Option);
+		HitCutters[Index] = Cutter;
+	}
+	return HitCutters[Index];
+}
+
+void UBreachableSurfaceComponent::OnRep_HitLog()
+{
+	// 받은 순서대로 적용한다. 늦게 들어온 클라이언트는 전체 기록을 받아 처음부터 같은 순서로 만든다.
+	while (AppliedHitCount < HitLog.Num())
+	{
+		const FBreachNetHit Record = HitLog[AppliedHitCount];
+		if (!HitSources.IsValidIndex(Record.Source))
+		{
+			// 커터 목록이 아직 오지 않았다. HitSources가 도착하면 이 함수가 다시 불린다.
+			return;
+		}
+		ApplyNetHit(Record, nullptr);
+		++AppliedHitCount;
+	}
+}
+
+void UBreachableSurfaceComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// 표시·충돌·위치는 각 기계가 피격 기록으로 직접 만든다. 서버가 Proxy로 바꾸며 숨긴 원본의 표시 상태를 받으면 클라이언트 전환과 어긋난다.
+	DISABLE_ALL_CLASS_REPLICATED_PROPERTIES(UStaticMeshComponent, EFieldIteratorFlags::IncludeSuper);
+	DOREPLIFETIME(UBreachableSurfaceComponent, HitSources);
+	DOREPLIFETIME(UBreachableSurfaceComponent, HitLog);
 }
 
 void UBreachableSurfaceComponent::EnqueueBreachHit(FBreachHitInput&& Hit, bool bCreatedProxy)

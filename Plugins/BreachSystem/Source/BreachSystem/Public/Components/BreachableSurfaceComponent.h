@@ -11,6 +11,7 @@
 #include "Data/BreachDecorationOptions.h"
 #include "Geometry/BreachSurfaceUV.h"
 #include "Geometry/BreachSurfaceSourceData.h"
+#include "Data/BreachNetHit.h"
 #include "Components/BreachSimpleCollisionQueue.h"
 #include "BreachableSurfaceComponent.generated.h"
 
@@ -19,6 +20,7 @@ class UBreachSurfaceProxy;
 class UBreachSimpleProxy;
 class UBreachDecorationComponent;
 class UBreachSurfaceMaterial;
+class UBreachSourceComponent;
 class UMaterialInstanceDynamic;
 struct FBreachJob;
 struct FBreachHitInput;
@@ -54,6 +56,8 @@ public:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	virtual void OnUnregister() override;
 	virtual void OnRegister() override;
+	/** 피격 기록만 복제한다. 표시·충돌은 각 기계가 기록으로 만든다. */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	//UFUNCTION(Server, Reliable)
 	/** 원본 StaticMesh로 전달된 피해를 부모 처리 후 공통 브리칭 경로로 넘긴다. */
@@ -63,6 +67,7 @@ public:
 	 * 원본과 Proxy의 포인트 피해를 처리한다. 누적 파손이 성공하면 총알 구멍을 생략한다.
 	 * 표시 메시와 Complex를 반영하고 Simple 비동기 갱신을 요청한 뒤 브리칭 이벤트를 알린다.
 	 * 이미 Proxy로 표시 중인 표면을 바꾸지 않은 피격은 아무것도 갱신하지 않고 이벤트도 알리지 않는다.
+	 * 권한이 있는 쪽(서버나 혼자 하는 게임)만 처리하며, 피격을 HitLog에 기록해 클라이언트가 같은 순서로 다시 적용하게 한다.
 	 */
 	void HandleBreachDamage(UPrimitiveComponent* HitComponent, const FDamageEvent& DamageEvent, AActor* DamageCauser, float DamageAmount);
 
@@ -98,6 +103,13 @@ private:
 	friend struct FBreachPatternSurfaceTestAccess;
 	// 테스트 전용: 비동기 브리칭의 대기·반영 순서와 수명 무효화를 검증한다.
 	friend struct FBreachAsyncBreachTestAccess;
+	// 테스트 전용: 피격 기록을 다른 벽에 다시 적용한 결과가 서버와 같은지 검증한다.
+	friend struct FBreachNetHitTestAccess;
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+	// 테스트 전용: 실제 서버·클라이언트 프로세스의 벽 프로브(BreachTest 모듈)가 표면 지문과 적용한 기록 수를 읽는다.
+	// 쿠킹된 개발용 서버에서도 돌아야 해서 WITH_EDITOR로 막지 않는다. friend 선언은 실행 비용이 없다.
+	friend struct FBreachWallProbeSurfaceAccess;
 #endif
 	/**
 	 * 절단 결과를 계산한다. 성공한 표면 상태와 노멀·UV가 없는 메시만 보관하고 실제 반영은 미룬다.
@@ -116,6 +128,18 @@ private:
 	 * 복사한 작업에만 쓴다. 옮겨 온 작업이면 표면의 Simple 상태가 비어 있어 합칠 것이 없다.
 	 */
 	void RestoreWork(FBreachSurfaceWork& Work, bool bMergeSimpleBuild = false);
+
+	/**
+	 * 피격 기록 하나를 표면에 적용한다. 서버와 클라이언트가 모두 이 함수로만 자른다.
+	 * SourceHit은 서버가 받은 원래 트레이스 결과이며, 클라이언트는 기록으로 위치와 면 방향만 채운다. 표면을 준비하지 못하면 false다.
+	 */
+	bool ApplyNetHit(const FBreachNetHit& Record, const FHitResult* SourceHit);
+	/** 같은 설정의 커터 항목을 찾거나 추가한다. 항목이 256개로 가득 차면 INDEX_NONE이다. */
+	int32 FindOrAddHitSource(const UBreachSourceComponent& Source);
+	/** HitSources 항목으로 준비한 커터를 돌려준다. 처음 쓰면 만든다. */
+	UBreachSourceComponent* GetHitCutter(int32 Index);
+	UFUNCTION()
+	void OnRep_HitLog();
 
 	/** 피격을 대기열에 넣고, 실행 중인 브리칭 작업이 없으면 바로 시작한다. bCreatedProxy는 이 피격이 Proxy를 처음 만들었다는 뜻이다. */
 	void EnqueueBreachHit(FBreachHitInput&& Hit, bool bCreatedProxy);
@@ -162,6 +186,19 @@ private:
 	// CookedSource를 읽은 메시. 지금 메시와 다르면 CookedSource를 쓰지 않는다.
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> CookedSourceMesh;
+
+	// 서버가 받은 피격 순서 그대로의 기록과 그 기록이 가리키는 커터 설정. 서버만 추가하며 항목은 바꾸지 않는다.
+	// 벽 액터가 복제되면 엔진이 같은 벽끼리 짝지어 보내므로 벽 ID는 따로 없다.
+	UPROPERTY(ReplicatedUsing=OnRep_HitLog)
+	TArray<FBreachNetSource> HitSources;
+	UPROPERTY(ReplicatedUsing=OnRep_HitLog)
+	TArray<FBreachNetHit> HitLog;
+	// HitSources와 같은 인덱스의 커터 사본
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBreachSourceComponent>> HitCutters;
+	// 이 기계가 적용한 HitLog 수
+	int32 AppliedHitCount = 0;
+	bool bWarnedHitLogFull = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> DisplayMaterialInstance;

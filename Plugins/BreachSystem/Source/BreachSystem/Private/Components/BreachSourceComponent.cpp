@@ -145,9 +145,14 @@ bool UBreachSourceComponent::CacheCutterPolygon()
 
 bool UBreachSourceComponent::ResolveCutterPolygon(const FTransform& SurfaceTransform, const FVector& HitPosition, UE::Geometry::FGeneralPolygon2d& OutPolygon, bool bApplyContour)
 {
+	const FVector LocalHit = SurfaceTransform.InverseTransformPosition(HitPosition);
+	return ResolveLocalCutterPolygon(SurfaceTransform.GetScale3D(), FVector2d(LocalHit.X, LocalHit.Z), OutPolygon, bApplyContour);
+}
+
+bool UBreachSourceComponent::ResolveLocalCutterPolygon(const FVector& Scale, const FVector2d& LocalHit, UE::Geometry::FGeneralPolygon2d& OutPolygon, bool bApplyContour)
+{
 	using namespace UE::Geometry;
 	OutPolygon = FGeneralPolygon2d();
-	const FVector Scale = SurfaceTransform.GetScale3D();
 	if (FMath::IsNearlyZero(Scale.X, UE_DOUBLE_KINDA_SMALL_NUMBER) || FMath::IsNearlyZero(Scale.Z, UE_DOUBLE_KINDA_SMALL_NUMBER))
 	{
 		UE_LOG(LogBreachSource, Warning, TEXT("BreachSourceComponent '%s' cannot resolve a cutter on a zero-scale XZ surface."), *GetPathName());
@@ -173,11 +178,10 @@ bool UBreachSourceComponent::ResolveCutterPolygon(const FTransform& SurfaceTrans
 	}
 
 	// 월드 크기로 만든 단면을 벽의 로컬 XZ로 옮긴다. 원본 캐시는 유지한다.
-	const FVector LocalHit = SurfaceTransform.InverseTransformPosition(HitPosition);
 	FPolygon2d LocalPolygon;
 	for (const FVector2d& Point : CutterPolygon->GetVertices())
 	{
-		LocalPolygon.AppendVertex(FVector2d(LocalHit.X + Point.X / Scale.X, LocalHit.Z + Point.Y / Scale.Z));
+		LocalPolygon.AppendVertex(FVector2d(LocalHit.X + Point.X / Scale.X, LocalHit.Y + Point.Y / Scale.Z));
 	}
 	if ((Scale.X < 0) != (Scale.Z < 0))
 	{
