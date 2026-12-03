@@ -43,6 +43,27 @@
 5.8.4 소스 엔진에 `UnrealPak.exe`가 없어서 서버를 쿠킹된 파일 그대로만 만들었다.
 - 할 일: 서버와 클라이언트를 같은 엔진·같은 코드로 패키징하고, 다른 PC에서 접속해 확인한다.
 
+## 플러그인 판매 준비
+
+### 11. 플레이 가능한 샘플맵
+플러그인 `LV_Sample`을 새로 만든다. 구매자가 Play만 누르면 바로 쏴 볼 수 있어야 하고, 플러그인 `Content`와 `/Engine` 에셋만 써야 한다.
+- 지금 `LV_Sample`은 조명, 바닥, PlayerStart뿐인 거의 빈 레벨이다. 없는 `/BreachSystem/Actor/B_BreachSourceTest`를 가리키는 깨진 참조가 있고, `Lvl_Shooter` 이름 문자열이 남아 있다(의존성은 아님).
+- `LV_Benchmark`는 `LV_Sample`로 가는 리다이렉터(1.3KB)다. 쓰는 곳이 없으면 정리한다.
+
+### 12. 플러그인에 남은 프로젝트 의존
+- `BreachWoodAccumulateBenchTest`가 프로젝트의 권총(`/Game/Variant_Shooter/...`)과 `/Game/Level/LV_Test`를 불러온다. 프로젝트 모듈로 옮기거나 플러그인 에셋으로 바꾼다.
+- `BreachPatternEditor`의 재질 선택이 `/BreachSystem/SurfaceMaterial/` 경로만 보여 준다. 구매자가 만든 재질은 목록에 나오지 않는다.
+
+### 13. 데칼
+2026-12-03에 플러그인 재질 3개의 데칼(`CutDecoration.Material`)을 비웠다. 재배포 금지 팩(FreeSurfaceDecals5Pack)이기 때문이다. 데칼을 넣은 사본은 프로젝트의 `/Game/BreachSystem/SurfaceMaterial/`에 있다. 판매판에 넣을 자체 데칼은 천천히 구한다.
+
+### 14. 판매 정보와 빌드 검증
+- `.uplugin`의 Description, Category, DocsURL, SupportURL
+- 소스 저작권 표기: 129개 중 122개에 없음, 4개 Epic 템플릿 문구, 3개 자리표시 그대로
+- `RunUAT BuildPlugin`으로 플러그인 단독 빌드(Development, Shipping)
+- Fab 등록 때 AI 생성 콘텐츠 표시(벽·Deco 텍스처가 생성 이미지)
+- 문서: 별도 웹페이지에 설명서를 쓰고, 같은 HTML을 로컬에도 넣는다
+
 ## 게임 코드(Shooter 샘플, 플러그인 범위 밖)
 
 FPS 게임을 만드는 쪽에서 처리할 문제다. 기록만 남긴다.
