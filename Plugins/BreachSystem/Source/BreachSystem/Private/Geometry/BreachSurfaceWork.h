@@ -64,6 +64,11 @@ public:
 	bool bPublished = false;
 	/** The proxy was created for these hits. A hit that cannot cut then resets the surface, as if it had never been hit. */
 	bool bCreatedProxy = false;
+	/**
+	 * Build what is only drawn: Deco and the mesh's normals and UVs. A dedicated server turns it off.
+	 * Collision and the surface state never read them, so the server still cuts the same holes as its clients.
+	 */
+	bool bBuildDisplay = true;
 
 	/** Deco records and display meshes. Updated after every hit that changed the surface, like a separate update per hit. */
 	FBreachDecorationWork Decoration;

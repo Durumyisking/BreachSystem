@@ -34,6 +34,10 @@ void FBreachSurfaceWork::ProcessHits(TConstArrayView<FBreachHitInput> Hits)
 		bAnyChanged = true;
 
 		// Deco는 피격마다 그 절단까지 반영한 구멍 캐시로 갱신한다. 설정된 재질이 처음 나오면 Deco를 만든다.
+		if (!bBuildDisplay)
+		{
+			continue;
+		}
 		if (Result.DecorationCuts.IsEmpty())
 		{
 			continue;
@@ -50,7 +54,7 @@ void FBreachSurfaceWork::ProcessHits(TConstArrayView<FBreachHitInput> Hits)
 			Decoration.Update(Hit.Material, Model.SimpleCollision, Layout.OriginalDepthRange, Result.DecorationCuts, Result.DecorationRemoved, Hit.Side, Hit.ComponentScale);
 		}
 	}
-	if (bAnyChanged)
+	if (bAnyChanged && bBuildDisplay)
 	{
 		FinishMesh();
 	}

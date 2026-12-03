@@ -18,6 +18,8 @@
 #include "Components/BreachSurfaceProxy.h"
 #include "Data/BreachSurfaceMaterial.h"
 #include "Containers/Ticker.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -80,6 +82,23 @@ struct FBreachWallProbeSurfaceAccess
 	static bool IsBusy(const UBreachableSurfaceComponent& Surface)
 	{
 		return Surface.BreachJob.IsValid() || Surface.PendingBreachJob.IsValid();
+	}
+
+	// 그리기용 결과(Deco 컴포넌트, Proxy 메시 UV)가 있는지. 데디 서버는 둘 다 없어야 한다.
+	// 메시 속성을 켜면 빈 UV 층이 기본으로 하나 생기므로, 층 수가 아니라 채워진 UV 원소 수를 본다.
+	static void DisplayState(const UBreachableSurfaceComponent& Surface, bool& bOutDeco, int32& OutUVElements)
+	{
+		// Deco 컴포넌트 헤더는 플러그인 Private이라 타입을 모른다. 있는지만 본다.
+		bOutDeco = static_cast<bool>(Surface.Decorations);
+		OutUVElements = 0;
+		if (IsValid(Surface.SurfaceProxy))
+		{
+			const UE::Geometry::FDynamicMesh3* Mesh = Surface.SurfaceProxy->GetMesh();
+			if (Mesh && Mesh->HasAttributes() && Mesh->Attributes()->NumUVLayers() > 0)
+			{
+				OutUVElements = Mesh->Attributes()->PrimaryUV()->ElementCount();
+			}
+		}
 	}
 };
 
@@ -173,8 +192,11 @@ namespace
 	{
 		int32 Vertices = 0;
 		const uint32 Crc = FBreachWallProbeSurfaceAccess::Fingerprint(Surface, Vertices);
-		UE_LOG(LogBreachTest, Display, TEXT("[%s] surface fingerprint=0x%08x vertices=%d appliedHits=%d"),
-			Tag, Crc, Vertices, FBreachWallProbeSurfaceAccess::AppliedHits(Surface));
+		bool bDeco = false;
+		int32 UVElements = 0;
+		FBreachWallProbeSurfaceAccess::DisplayState(Surface, bDeco, UVElements);
+		UE_LOG(LogBreachTest, Display, TEXT("[%s] surface fingerprint=0x%08x vertices=%d appliedHits=%d deco=%d uvElements=%d"),
+			Tag, Crc, Vertices, FBreachWallProbeSurfaceAccess::AppliedHits(Surface), bDeco ? 1 : 0, UVElements);
 	}
 
 	class FServerWallProbe
