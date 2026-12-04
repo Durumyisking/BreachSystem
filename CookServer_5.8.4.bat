@@ -8,6 +8,7 @@ setlocal
 :: The engine only ships a DebugGame editor exe, so that editor runs the cook commandlet.
 :: Staged as loose cooked files: the engine has no UnrealPak.exe yet. Stripping happens at cook time,
 :: so a pak container would not change what the server can read.
+:: DefaultGame.ini turns the Zen cooked store off, so the stage folder holds the content and runs on another PC.
 set "ENGINE_PATH=D:\EpicGames\UE5.8.4"
 set "PROJECT_PATH=%~dp0BreachTest.uproject"
 set "COOK_MAP=/Game/Level/LV_Test"
