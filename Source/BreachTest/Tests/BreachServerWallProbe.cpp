@@ -5,11 +5,12 @@
 //   -BreachProbeClients=N: 클라이언트 N명이 붙을 때까지 기다렸다가 쏜다. -BreachProbeDelay=초: 접속 뒤 쏘기 전에 기다린다.
 //   -BreachProbeExtraShots=N: 구멍이 열린 뒤 위아래로 N발 더 쏜다. -BreachProbeLinger=초: 판정 뒤 늦은 접속을 위해 더 켜 둔다.
 //   -BreachProbeReset: 다 쏜 뒤 ResetSurface로 벽을 되돌리고 구멍 자리와 위쪽을 다시 쏜다. 클라이언트도 되돌린 뒤의 벽과 같아야 한다.
-// 실행(클라이언트): UnrealEditor-Cmd.exe BreachTest.uproject 127.0.0.1 -game -ExecCmds="BreachTest.ClientWallProbe [벽 액터 이름]"
+// 실행(클라이언트): BreachTestClient.exe 127.0.0.1 또는 UnrealEditor-Cmd.exe BreachTest.uproject 127.0.0.1 -game -ExecCmds="BreachTest.ClientWallProbe [벽 액터 이름]"
+// 쿠킹된 서버와 클라이언트에서도 돌아야 하므로 개발용 빌드 전부에 넣는다. Shipping에는 들어가지 않는다.
 
 #include "CoreMinimal.h"
 
-#if (UE_SERVER || WITH_EDITOR) && WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
 #include "BreachTest.h"
 #include "ShooterWeapon.h"
