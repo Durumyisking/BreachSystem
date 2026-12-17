@@ -23,6 +23,10 @@ struct BREACHSYSTEM_API FBreachContourOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bEnabled = false;
 
+	/** Scales the preset's normal displacement before safety limits. Zero keeps the base shape. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(DisplayName="윤곽 강도", ClampMin="0", UIMax="2", EditCondition="bEnabled"))
+	float ContourStrength = 1.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bEnabled"))
 	EBreachContourPattern Pattern = EBreachContourPattern::IndependentContinuous;
 
@@ -46,15 +50,15 @@ struct BREACHSYSTEM_API FBreachContourOptions
 	bool bMoveCorners = true;
 
 	/** Fraction of the base cutter's shorter dimension. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
 	float MacroDepthRatio = 0.25f;
 
 	/** Fraction of the base cutter's shorter dimension. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
 	float MediumDepthRatio = 0.075f;
 
 	/** Fine detail amplitude as a fraction of the base cutter\'s shorter dimension. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta=(ClampMin="0", ClampMax="0.45", EditCondition="bEnabled"))
 	float MicroDepthRatio = 0.f;
 
 	/** Combined displacement is capped to this fraction of the base's shorter dimension. */

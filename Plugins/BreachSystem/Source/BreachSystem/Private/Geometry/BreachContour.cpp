@@ -125,10 +125,6 @@ namespace
 
 		void Initialize(double InPerimeter, int32 Count, double Depth, FRandomStream& Random)
 		{
-			if (Depth == 0)
-			{
-				return;
-			}
 			Perimeter = InPerimeter;
 			Phase = Random.FRand() * Count;
 			Values.Reserve(Count);
@@ -141,10 +137,6 @@ namespace
 
 		double Evaluate(double Distance) const
 		{
-			if (Values.IsEmpty())
-			{
-				return 0;
-			}
 			const double Position = FMath::Fmod(Distance / Perimeter * Values.Num() + Phase, double(Values.Num()));
 			const int32 Index = FMath::FloorToInt(Position);
 			const double T = Position - Index;
@@ -411,6 +403,11 @@ bool BreachContour::ValidateOptions(const FBreachContourOptions& Options, FStrin
 	{
 		return FMath::IsFinite(Value) && Value >= 0.f && Value <= 0.45f;
 	};
+	if (!FMath::IsFinite(Options.ContourStrength) || Options.ContourStrength < 0.f)
+	{
+		OutError = TEXT("Contour strength must be finite and nonnegative.");
+		return false;
+	}
 	if (!ValidDepth(Options.MacroDepthRatio) || !ValidDepth(Options.MediumDepthRatio)
 		|| !ValidDepth(Options.MicroDepthRatio)
 		|| !FMath::IsFinite(Options.MaxDisplacementFraction)
@@ -460,7 +457,7 @@ bool BreachContour::Prepare(const UE::Geometry::FPolygon2d& Base, const FBreachC
 	{
 		Prepared.Base.Reverse();
 	}
-	if (!Options.bEnabled || Options.MaxDisplacementFraction == 0
+	if (!Options.bEnabled || Options.ContourStrength == 0 || Options.MaxDisplacementFraction == 0
 		|| (Options.MacroDepthRatio == 0 && Options.MediumDepthRatio == 0 && Options.MicroDepthRatio == 0))
 	{
 		OutPrepared = MoveTemp(Prepared);
@@ -520,10 +517,7 @@ void BreachContour::Generate(const FPreparedContour& Prepared, UE::Geometry::FPo
 	FRandomStream SamplingRandom(Seed ^ 0x2794af13);
 	FRandomStream TriangleRandom(Seed);
 	FBoundaryDetail MacroSections, MediumSections;
-	FRandomStream MacroRandom(Seed ^ 0x2715);
-	FRandomStream MediumRandom(Seed ^ 0x7839);
-	FRandomStream MicroRandom(Seed ^ 0x94d3);
-	FContinuousDetail MacroContinuous, MediumContinuous, MicroContinuous;
+	TArray<FContinuousDetail, TInlineAllocator<3>> ContinuousLayers;
 	if (Options.Pattern == EBreachContourPattern::TriangleSections)
 	{
 		MacroSections.Initialize(Perimeter, Options.VertexCount, Options.MacroDepthRatio * CutterSize, TriangleRandom);
@@ -531,9 +525,18 @@ void BreachContour::Generate(const FPreparedContour& Prepared, UE::Geometry::FPo
 	}
 	else
 	{
-		MacroContinuous.Initialize(Perimeter, Options.VertexCount, Options.MacroDepthRatio * CutterSize, MacroRandom);
-		MediumContinuous.Initialize(Perimeter, Options.VertexCount, Options.MediumDepthRatio * CutterSize, MediumRandom);
-		MicroContinuous.Initialize(Perimeter, Options.VertexCount, Options.MicroDepthRatio * CutterSize, MicroRandom);
+		// Keep each preset's random stream even when earlier layers are absent.
+		auto AddLayer = [&](float Depth, int32 SeedMask)
+		{
+			if (Depth > 0.f)
+			{
+				FRandomStream Random(Seed ^ SeedMask);
+				ContinuousLayers.AddDefaulted_GetRef().Initialize(Perimeter, Options.VertexCount, Depth * CutterSize, Random);
+			}
+		};
+		AddLayer(Options.MacroDepthRatio, 0x2715);
+		AddLayer(Options.MediumDepthRatio, 0x7839);
+		AddLayer(Options.MicroDepthRatio, 0x94d3);
 	}
 	TArray<FVector2d> Points;
 	Points.Reserve(Prepared.Samples.Num());
@@ -571,9 +574,12 @@ void BreachContour::Generate(const FPreparedContour& Prepared, UE::Geometry::FPo
 		}
 		else
 		{
-			Detail = MacroContinuous.Evaluate(Distance) + MediumContinuous.Evaluate(Distance)
-				+ MicroContinuous.Evaluate(Distance);
+			for (const FContinuousDetail& Layer : ContinuousLayers)
+			{
+				Detail += Layer.Evaluate(Distance);
+			}
 		}
+		Detail *= Options.ContourStrength;
 		Points.Add(Point + Sample.Normal * FMath::Clamp(Detail, -Sample.MaxDisplacement, Sample.MaxDisplacement));
 	}
 	OutPolygon = FPolygon2d(MoveTemp(Points));

@@ -25,6 +25,48 @@ namespace
 	}
 }
 
+// 테스트 전용: 강도를 조절해도 고정 시드의 프리셋 비율과 기본 경계가 유지되어야 한다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBreachContourStrengthTest, "BreachSystem.Contour.Strength",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FBreachContourStrengthTest::RunTest(const FString& Parameters)
+{
+	const FPolygon2d Box = Polygon({{-40,-40}, {40,-40}, {40,40}, {-40,40}});
+	FBreachContourOptions Options;
+	Options.bEnabled = true;
+	Options.Seed = 123;
+	Options.MacroDepthRatio = 0.14f;
+	Options.MediumDepthRatio = 0.06f;
+	Options.MicroDepthRatio = 0.0225f;
+	TestEqual(TEXT("Existing presets use full strength"), Options.ContourStrength, 1.f);
+
+	FString Error;
+	for (const auto Pattern : { EBreachContourPattern::TriangleSections, EBreachContourPattern::IndependentContinuous })
+	{
+		Options.Pattern = Pattern;
+		Options.ContourStrength = 0.f;
+		FPolygon2d Result;
+		TestTrue(TEXT("Zero strength generates"), BreachContour::Generate(Box, Options, Result, Error));
+		TestTrue(TEXT("Zero strength preserves the base"), Result.GetVertices() == Box.GetVertices());
+
+		FBreachContourOptions HalfDepth = Options;
+		HalfDepth.ContourStrength = 1.f;
+		HalfDepth.MacroDepthRatio *= 0.5f;
+		HalfDepth.MediumDepthRatio *= 0.5f;
+		HalfDepth.MicroDepthRatio *= 0.5f;
+		FPolygon2d Expected;
+		TestTrue(TEXT("Half-depth preset generates"), BreachContour::Generate(Box, HalfDepth, Expected, Error));
+		Options.ContourStrength = 0.5f;
+		TestTrue(TEXT("Half strength generates"), BreachContour::Generate(Box, Options, Result, Error));
+		TestTrue(TEXT("Strength scales all depths together"), Result.GetVertices() == Expected.GetVertices());
+	}
+	Options.ContourStrength = -1.f;
+	TestFalse(TEXT("Negative strength is rejected"), BreachContour::ValidateOptions(Options, Error));
+	Options.ContourStrength = std::numeric_limits<float>::infinity();
+	TestFalse(TEXT("Infinite strength is rejected"), BreachContour::ValidateOptions(Options, Error));
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBreachContourValidationTest, "BreachSystem.Contour.Validation",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
